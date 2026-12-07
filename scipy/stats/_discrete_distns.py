@@ -1148,16 +1148,21 @@ class boltzmann_gen(rv_discrete):
     def _pmf(self, k, lambda_, N):
         # boltzmann.pmf(k) =
         #               (1-exp(-lambda_)*exp(-lambda_*k)/(1-exp(-lambda_*N))
-        fact = (1-exp(-lambda_))/(1-exp(-lambda_*N))
+        # expm1 avoids cancellation when lambda_ is small.
+        fact = expm1(-lambda_)/expm1(-lambda_*N)
         return fact*exp(-lambda_*k)
 
     def _cdf(self, x, lambda_, N):
         k = floor(x)
-        return (1-exp(-lambda_*(k+1)))/(1-exp(-lambda_*N))
+        return expm1(-lambda_*(k+1))/expm1(-lambda_*N)
+
+    def _sf(self, x, lambda_, N):
+        k = floor(x)
+        return exp(-lambda_*(k+1))*expm1(-lambda_*(N-k-1))/expm1(-lambda_*N)
 
     def _ppf(self, q, lambda_, N):
-        qnew = q*(1-exp(-lambda_*N))
-        vals = ceil(-1.0/lambda_ * log(1-qnew)-1)
+        qnew = -q*expm1(-lambda_*N)
+        vals = ceil(-1.0/lambda_ * log1p(-qnew)-1)
         vals1 = (vals-1).clip(0.0, np.inf)
         temp = self._cdf(vals1, lambda_, N)
         return np.where(temp >= q, vals1, vals)
@@ -1526,6 +1531,17 @@ class dlaplace_gen(rv_discrete):
 
         return xpx.apply_where(k >= 0, (k, a), f1, f2)
 
+    def _sf(self, x, a):
+        k = floor(x)
+
+        def f1(k, a):
+            return exp(-a * k) / (exp(a) + 1)
+
+        def f2(k, a):
+            return 1.0 - exp(a * (k + 1)) / (exp(a) + 1)
+
+        return xpx.apply_where(k >= 0, (k, a), f1, f2)
+
     def _ppf(self, q, a):
         const = 1 + exp(a)
         vals = ceil(np.where(q < 1.0 / (1 + exp(-a)),
@@ -1768,6 +1784,14 @@ class skellam_gen(rv_discrete):
             px = np.where(x < 0,
                           special.chndtr(2*mu2, -2*x, 2*mu1),
                           scu._ncx2_sf(2*mu1, 2*(x+1), 2*mu2))
+        return px
+
+    def _sf(self, x, mu1, mu2):
+        x = floor(x)
+        with np.errstate(over='ignore'):  # see gh-17432
+            px = np.where(x < 0,
+                          scu._ncx2_sf(2*mu2, -2*x, 2*mu1),
+                          special.chndtr(2*mu1, 2*(x+1), 2*mu2))
         return px
 
     def _stats(self, mu1, mu2):

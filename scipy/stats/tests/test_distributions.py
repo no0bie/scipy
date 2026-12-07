@@ -3386,6 +3386,50 @@ class TestDLaplace:
         assert_equal((m, s), (0., 0.))
         assert_allclose((v, k), (4., 3.25))
 
+    @pytest.mark.parametrize('x, ref', [(100, 9.2786128713807172e-10),
+                                        (500, 1.674651731819182e-44)])
+    def test_sf_tail(self, x, ref):
+        # sf was computed as 1 - cdf and underflowed to 0 in the right tail.
+        # Reference values computed with mpmath:
+        #   from mpmath import mp; mp.dps = 50; a = mp.mpf('0.2')
+        #   float(mp.exp(-a*x)/(mp.exp(a) + 1))
+        assert_allclose(stats.dlaplace.sf(x, 0.2), ref, rtol=1e-12)
+        assert_allclose(stats.dlaplace.logsf(x, 0.2), np.log(ref), rtol=1e-12)
+
+    def test_sf_cdf_complement(self):
+        x = np.arange(-10, 11)
+        assert_allclose(stats.dlaplace.sf(x, 0.7) + stats.dlaplace.cdf(x, 0.7),
+                        1, rtol=1e-14)
+
+
+class TestBoltzmann:
+    @pytest.mark.parametrize('x, ref', [(800, 4.0411595733361776e-18),
+                                        (1500, 2.5479982955898383e-33)])
+    def test_sf_tail(self, x, ref):
+        # sf was computed as 1 - cdf and underflowed to 0 in the right tail.
+        # Reference values computed with mpmath:
+        #   from mpmath import mp; mp.dps = 50; lam, N = mp.mpf('0.05'), 2000
+        #   float((mp.exp(-lam*(x+1)) - mp.exp(-lam*N))/(1 - mp.exp(-lam*N)))
+        assert_allclose(stats.boltzmann.sf(x, 0.05, 2000), ref, rtol=1e-12)
+        assert_allclose(stats.boltzmann.logsf(x, 0.05, 2000), np.log(ref),
+                        rtol=1e-12)
+
+    @pytest.mark.parametrize('lam', [1e-10, 1e-14, 1e-17])
+    def test_small_lambda(self, lam):
+        # As lambda -> 0 the distribution tends to the discrete uniform on
+        # 0, ..., N-1. Forming 1 - exp(-lambda) lost all precision here.
+        d = stats.boltzmann(lam, 100)
+        assert_allclose(d.pmf(0), 0.01, rtol=1e-8)
+        assert_allclose(d.cdf(49), 0.5, rtol=1e-8)
+        assert_allclose(d.sf(49), 0.5, rtol=1e-8)
+        assert d.ppf(0.5) == 49
+        assert d.ppf(0.505) == 50
+
+    def test_sf_cdf_complement(self):
+        x = np.arange(0, 30)
+        assert_allclose(stats.boltzmann.sf(x, 0.3, 30)
+                        + stats.boltzmann.cdf(x, 0.3, 30), 1, rtol=1e-14)
+
 
 class TestInvgauss:
     def setup_method(self):
@@ -4957,6 +5001,26 @@ class TestSkellam:
         x, mu1, mu2 = 0, 1, 4820232647677555.0
         assert_allclose(stats.skellam.pmf(x, mu1, mu2), 0, atol=1e-16)
         assert_allclose(stats.skellam.cdf(x, mu1, mu2), 1, atol=1e-16)
+
+    @pytest.mark.parametrize('x, mu1, mu2, ref',
+                             [(30, 3, 1, 1.6661123409125811e-21),
+                              (100, 100, 90, 4.3517163930396841e-11),
+                              (150, 100, 90, 1.3490411286498571e-23)])
+    def test_sf_tail(self, x, mu1, mu2, ref):
+        # sf was computed as 1 - cdf: tails below ~1e-16 underflowed to 0 and
+        # larger ones lost precision. Reference values computed with mpmath:
+        #   from mpmath import mp; mp.dps = 40
+        #   float(mp.fsum(mp.exp(-(mu1 + mu2)) * mp.power(mp.mpf(mu1)/mu2, j/2)
+        #                 * mp.besseli(j, 2*mp.sqrt(mu1*mu2))
+        #                 for j in range(x + 1, x + 4000)))
+        assert_allclose(stats.skellam.sf(x, mu1, mu2), ref, rtol=1e-12)
+        assert_allclose(stats.skellam.logsf(x, mu1, mu2), np.log(ref),
+                        rtol=1e-12)
+
+    def test_sf_cdf_complement(self):
+        x = np.arange(-10, 20)
+        assert_allclose(stats.skellam.sf(x, 5, 3) + stats.skellam.cdf(x, 5, 3),
+                        1, rtol=1e-13)
 
 
 class TestLognorm:
